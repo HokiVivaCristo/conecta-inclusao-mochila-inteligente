@@ -416,13 +416,13 @@
                     return null;
                 }
                 const lista = params.itens.split(',').map(x => x.trim()).filter(x => x !== '').map(nome => ({ nome, ok: false }));
-                db.pedidos.push({
-                    id: novoId,
-                    aluno: params.aluno,
-                    recursoId: eq.id,
-                    recursoNome: eq.nome,
-                    status: 'Aguardando',
-                    naMochila: false
+                db.aulas.push({
+                    id: Date.now(),
+                    turma: params.turma,
+                    professor: params.professor,
+                    materia: params.materia,
+                    data: params.data,
+                    itens: lista
                 });
                 salvarLocal(db);
             } else if (rota === '/api/aulas/excluir' && params) {
@@ -663,5 +663,3 @@
     </script>
 </body>
 </html>
-
-
