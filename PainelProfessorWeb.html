@@ -416,13 +416,13 @@
                     return null;
                 }
                 const lista = params.itens.split(',').map(x => x.trim()).filter(x => x !== '').map(nome => ({ nome, ok: false }));
-                db.aulas.push({
-                    id: Date.now(),
-                    turma: params.turma,
-                    professor: params.professor,
-                    materia: params.materia,
-                    data: params.data,
-                    itens: lista
+                db.pedidos.push({
+                    id: novoId,
+                    aluno: params.aluno,
+                    recursoId: eq.id,
+                    recursoNome: eq.nome,
+                    status: 'Aguardando',
+                    naMochila: false
                 });
                 salvarLocal(db);
             } else if (rota === '/api/aulas/excluir' && params) {
@@ -450,6 +450,7 @@
                     const eq = db.recursos.find(r => r.id == ped.recursoId);
                     if (eq) eq.livre = true;
                     ped.status = 'Devolvido';
+                    ped.naMochila = false;
                     salvarLocal(db);
                 }
             } else {
