@@ -95,7 +95,7 @@
                         </div>
                     </div>
 
-                    <button type="submit" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 text-sm mt-2">
+                    <button type="button" onclick="fazerLogin(event)" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 text-sm mt-2 cursor-pointer">
                         <span>Acessar Painel do Professor</span>
                         <i class="fa-solid fa-arrow-right"></i>
                     </button>
@@ -251,7 +251,8 @@
     </div>
 
     <script>
-        const API_URL = window.location.protocol.startsWith('http') ? '' : 'http://localhost:8080';
+        const IS_LOCAL_JAVA = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.location.port === '8080';
+        const API_URL = IS_LOCAL_JAVA ? '' : 'http://localhost:8080';
         const STORAGE_KEY = 'equipe8_projeto_final';
         const canalSinc = ('BroadcastChannel' in window) ? new BroadcastChannel('conecta_inclusao_sync') : null;
         let professorAtual = { nome: '', materia: '' };
@@ -376,6 +377,9 @@
         }
 
         async function chamarAPI(rota, params = null) {
+            if (!IS_LOCAL_JAVA) {
+                return processarModoNuvem(rota, params);
+            }
             try {
                 const opts = params ? {
                     method: 'POST',
@@ -393,61 +397,65 @@
                 salvarLocal(data);
                 return data;
             } catch (e) {
-                document.getElementById('badge-conexao').innerHTML = '<i class="fa-solid fa-bolt mr-1"></i> Sincronizado (Navegador)';
-                const db = lerLocal();
+                return processarModoNuvem(rota, params);
+            }
+        }
 
-                if (rota === '/api/reset') {
-                    const novo = JSON.parse(JSON.stringify(dadosPadrao));
-                    salvarLocal(novo);
-                    return novo;
+        function processarModoNuvem(rota, params) {
+            document.getElementById('badge-conexao').innerHTML = '<i class="fa-solid fa-cloud mr-1"></i> Modo Web / Vercel';
+            const db = lerLocal();
+
+            if (rota === '/api/reset') {
+                const novo = JSON.parse(JSON.stringify(dadosPadrao));
+                salvarLocal(novo);
+                return novo;
+            }
+            if (rota === '/api/aulas/criar' && params) {
+                if (!materiaCompativelComTurma(params.materia, params.turma)) {
+                    notificar(`A disciplina ${params.materia} não pertence à turma ${params.turma}!`);
+                    return null;
                 }
-                if (rota === '/api/aulas/criar' && params) {
-                    if (!materiaCompativelComTurma(params.materia, params.turma)) {
-                        notificar(`A disciplina ${params.materia} não pertence à turma ${params.turma}!`);
+                const lista = params.itens.split(',').map(x => x.trim()).filter(x => x !== '').map(nome => ({ nome, ok: false }));
+                db.aulas.push({
+                    id: Date.now(),
+                    turma: params.turma,
+                    professor: params.professor,
+                    materia: params.materia,
+                    data: params.data,
+                    itens: lista
+                });
+                salvarLocal(db);
+            } else if (rota === '/api/aulas/excluir' && params) {
+                db.aulas = db.aulas.filter(a => a.id != params.id);
+                salvarLocal(db);
+            } else if (rota === '/api/recursos/criar' && params) {
+                db.recursos.push({ id: db.recursos.length + 1, nome: params.nome, tipo: params.tipo, livre: true });
+                salvarLocal(db);
+            } else if (rota === '/api/pedidos/aprovar' && params) {
+                const ped = db.pedidos.find(p => p.id == params.id);
+                if (ped) {
+                    const eq = db.recursos.find(r => r.id == ped.recursoId);
+                    if (eq && eq.livre) {
+                        eq.livre = false;
+                        ped.status = 'Emprestado';
+                        salvarLocal(db);
+                    } else {
+                        notificar("Equipamento já está emprestado!");
                         return null;
                     }
-                    const lista = params.itens.split(',').map(x => x.trim()).filter(x => x !== '').map(nome => ({ nome, ok: false }));
-                    db.aulas.push({
-                        id: Date.now(),
-                        turma: params.turma,
-                        professor: params.professor,
-                        materia: params.materia,
-                        data: params.data,
-                        itens: lista
-                    });
-                    salvarLocal(db);
-                } else if (rota === '/api/aulas/excluir' && params) {
-                    db.aulas = db.aulas.filter(a => a.id != params.id);
-                    salvarLocal(db);
-                } else if (rota === '/api/recursos/criar' && params) {
-                    db.recursos.push({ id: db.recursos.length + 1, nome: params.nome, tipo: params.tipo, livre: true });
-                    salvarLocal(db);
-                } else if (rota === '/api/pedidos/aprovar' && params) {
-                    const ped = db.pedidos.find(p => p.id == params.id);
-                    if (ped) {
-                        const eq = db.recursos.find(r => r.id == ped.recursoId);
-                        if (eq && eq.livre) {
-                            eq.livre = false;
-                            ped.status = 'Emprestado';
-                            salvarLocal(db);
-                        } else {
-                            notificar("Equipamento já está emprestado!");
-                            return null;
-                        }
-                    }
-                } else if (rota === '/api/pedidos/devolver' && params) {
-                    const ped = db.pedidos.find(p => p.id == params.id);
-                    if (ped) {
-                        const eq = db.recursos.find(r => r.id == ped.recursoId);
-                        if (eq) eq.livre = true;
-                        ped.status = 'Devolvido';
-                        salvarLocal(db);
-                    }
-                } else {
-                    renderizarComDados(db);
                 }
-                return db;
+            } else if (rota === '/api/pedidos/devolver' && params) {
+                const ped = db.pedidos.find(p => p.id == params.id);
+                if (ped) {
+                    const eq = db.recursos.find(r => r.id == ped.recursoId);
+                    if (eq) eq.livre = true;
+                    ped.status = 'Devolvido';
+                    salvarLocal(db);
+                }
+            } else {
+                renderizarComDados(db);
             }
+            return db;
         }
 
         async function resetarSistema() {
@@ -465,6 +473,15 @@
         let ultimoEstadoJSON = '';
         setInterval(() => {
             if (!document.getElementById('painel-sistema').classList.contains('hidden')) {
+                if (!IS_LOCAL_JAVA) {
+                    const localDb = lerLocal();
+                    const atualLocal = JSON.stringify(localDb);
+                    if (atualLocal !== ultimoEstadoJSON) {
+                        ultimoEstadoJSON = atualLocal;
+                        renderizarComDados(localDb);
+                    }
+                    return;
+                }
                 fetch(API_URL + '/api/dados')
                     .then(r => r.ok ? r.json() : null)
                     .then(data => {
@@ -497,7 +514,7 @@
         }
 
         function fazerLogin(e) {
-            e.preventDefault();
+            if (e) e.preventDefault();
             const val = document.getElementById('login-prof').value;
 
             if (val === 'outro') {
@@ -614,4 +631,34 @@
             notificar("Aula removida da lista.");
         }
 
-        async function cadastrar
+        async function cadastrarRecurso(e) {
+            e.preventDefault();
+            const nome = document.getElementById('rec-nome').value.trim();
+            const tipo = document.getElementById('rec-tipo').value.trim();
+            if (!nome || !tipo) return;
+
+            await chamarAPI('/api/recursos/criar', { nome: nome, tipo: tipo });
+            document.getElementById('rec-nome').value = '';
+            document.getElementById('rec-tipo').value = '';
+            notificar("Equipamento adicionado ao acervo!");
+        }
+
+        async function aprovarPedido(id) {
+            const res = await chamarAPI('/api/pedidos/aprovar', { id: id });
+            if (res) notificar("Empréstimo aprovado!");
+        }
+
+        async function devolverPedido(id) {
+            const res = await chamarAPI('/api/pedidos/devolver', { id: id });
+            if (res) notificar("Devolução registrada com sucesso!");
+        }
+
+        function notificar(msg) {
+            const box = document.getElementById('toast');
+            document.getElementById('toast-msg').innerText = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 3500);
+        }
+    </script>
+</body>
+</html>
