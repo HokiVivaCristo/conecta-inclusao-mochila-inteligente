@@ -120,7 +120,7 @@
                         <input type="password" id="login-aluno-senha" value="1234" required>
                     </div>
 
-                    <button type="submit" class="btn-submit" style="margin-top: 6px; padding: 12px;">
+                    <button type="button" onclick="entrarAluno(event)" class="btn-submit" style="margin-top: 6px; padding: 12px;">
                         Acessar Minha Mochila →
                     </button>
                 </form>
@@ -209,7 +209,8 @@
     </div>
 
     <script>
-        const API_URL = window.location.protocol.startsWith('http') ? '' : 'http://localhost:8080';
+        const IS_LOCAL_JAVA = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.location.port === '8080';
+        const API_URL = IS_LOCAL_JAVA ? '' : 'http://localhost:8080';
         const STORAGE_KEY = 'equipe8_projeto_final';
         const canalSinc = ('BroadcastChannel' in window) ? new BroadcastChannel('conecta_inclusao_sync') : null;
         let alunoLogado = { nome: 'Lucas Silva', turma: '1 A - TDS' };
@@ -228,7 +229,7 @@
             if (m.includes('program')) return t.includes('TDS');
             if (m.includes('logíst') || m.includes('logist')) return t.includes('LOG');
             if (m.includes('administra')) return t.includes('ADM');
-            return true; // Base comum (Matemática, Português, Geografia, História)
+            return true;
         }
 
         const dadosPadrao = {
@@ -309,6 +310,9 @@
         }
 
         async function chamarAPI(rota, params = null) {
+            if (!IS_LOCAL_JAVA) {
+                return processarModoNuvemMobile(rota, params);
+            }
             try {
                 const opts = params ? {
                     method: 'POST',
@@ -325,38 +329,41 @@
                 salvarLocal(data);
                 return data;
             } catch (e) {
-                // Modo Offline / Navegador Direto (sem Java rodando)
-                const db = lerLocal();
-
-                if (rota === '/api/aulas/check' && params) {
-                    const aula = db.aulas.find(a => a.id == params.aulaId);
-                    if (aula && aula.itens[params.itemIdx]) {
-                        aula.itens[params.itemIdx].ok = !aula.itens[params.itemIdx].ok;
-                        salvarLocal(db);
-                    }
-                } else if (rota === '/api/aulas/limpar' && params) {
-                    db.aulas.filter(a => a.turma === params.turma).forEach(a => a.itens.forEach(i => i.ok = false));
-                    salvarLocal(db);
-                } else if (rota === '/api/pedidos/criar' && params) {
-                    const eq = db.recursos.find(r => r.id == params.recursoId);
-                    if (!eq || !eq.livre) {
-                        avisar("Esse recurso já está emprestado!");
-                        return null;
-                    }
-                    const novoId = 100 + db.pedidos.length + 1;
-                    db.pedidos.push({
-                        id: novoId,
-                        aluno: params.aluno,
-                        recursoId: eq.id,
-                        recursoNome: eq.nome,
-                        status: 'Aguardando'
-                    });
-                    salvarLocal(db);
-                } else {
-                    desenharComDados(db);
-                }
-                return db;
+                return processarModoNuvemMobile(rota, params);
             }
+        }
+
+        function processarModoNuvemMobile(rota, params) {
+            const db = lerLocal();
+
+            if (rota === '/api/aulas/check' && params) {
+                const aula = db.aulas.find(a => a.id == params.aulaId);
+                if (aula && aula.itens[params.itemIdx]) {
+                    aula.itens[params.itemIdx].ok = !aula.itens[params.itemIdx].ok;
+                    salvarLocal(db);
+                }
+            } else if (rota === '/api/aulas/limpar' && params) {
+                db.aulas.filter(a => a.turma === params.turma).forEach(a => a.itens.forEach(i => i.ok = false));
+                salvarLocal(db);
+            } else if (rota === '/api/pedidos/criar' && params) {
+                const eq = db.recursos.find(r => r.id == params.recursoId);
+                if (!eq || !eq.livre) {
+                    avisar("Esse recurso já está emprestado!");
+                    return null;
+                }
+                const novoId = 100 + db.pedidos.length + 1;
+                db.pedidos.push({
+                    id: novoId,
+                    aluno: params.aluno,
+                    recursoId: eq.id,
+                    recursoNome: eq.nome,
+                    status: 'Aguardando'
+                });
+                salvarLocal(db);
+            } else {
+                desenharComDados(db);
+            }
+            return db;
         }
 
         window.addEventListener('storage', () => desenharComDados(lerLocal()));
@@ -369,6 +376,15 @@
         let ultimoEstadoMobile = '';
         setInterval(() => {
             if (!document.getElementById('app-aluno-logado').classList.contains('hidden')) {
+                if (!IS_LOCAL_JAVA) {
+                    const localDb = lerLocal();
+                    const atualLocal = JSON.stringify(localDb);
+                    if (atualLocal !== ultimoEstadoMobile) {
+                        ultimoEstadoMobile = atualLocal;
+                        desenharComDados(localDb);
+                    }
+                    return;
+                }
                 fetch(API_URL + '/api/dados')
                     .then(r => r.ok ? r.json() : null)
                     .then(data => {
@@ -387,7 +403,7 @@
         document.addEventListener('DOMContentLoaded', () => chamarAPI('/api/dados'));
 
         function entrarAluno(e) {
-            e.preventDefault();
+            if (e) e.preventDefault();
             const nome = document.getElementById('login-aluno-nome').value.trim();
             const turma = document.getElementById('login-aluno-turma').value;
 
